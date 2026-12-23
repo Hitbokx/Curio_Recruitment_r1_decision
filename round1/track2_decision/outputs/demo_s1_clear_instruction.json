@@ -1,0 +1,27 @@
+{
+  "demo": "s1_clear_instruction",
+  "input": {
+    "id": "s1_clear_instruction",
+    "instruction": "Find the cup next to the saucer, take a picture, and return to the starting point. Do not enter the kitchen.",
+    "current_observation": {
+      "location_id": "L0",
+      "exits": [
+        "N"
+      ],
+      "detections": [
+        {
+          "det_id": "d0",
+          "label": "shoe_rack"
+        }
+      ],
+      "actions_remaining": 60
+    },
+    "prior_experience_ids": [
+      "exp_015"
+    ],
+    "current_run_memory": []
+  },
+  "output": null,
+  "status": "not_implemented",
+  "note": "parse_mission"
+}

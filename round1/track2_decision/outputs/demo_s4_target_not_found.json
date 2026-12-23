@@ -1,0 +1,32 @@
+{
+  "demo": "s4_target_not_found",
+  "input": {
+    "id": "s4_target_not_found",
+    "instruction": "Find the cup next to the saucer, take a picture, and return to the starting point. Do not enter the kitchen.",
+    "current_observation": {
+      "location_id": "L0",
+      "exits": [
+        "N"
+      ],
+      "detections": [
+        {
+          "det_id": "d0",
+          "label": "shoe_rack"
+        }
+      ],
+      "actions_remaining": 14
+    },
+    "prior_experience_ids": [
+      "exp_006",
+      "exp_013"
+    ],
+    "current_run_memory": [
+      {
+        "note": "Visited L0, L1, L2, L4, L5, L6, L7. Every doorway explored except the kitchen (L3). Cups seen: green cup on a shelf (no saucer), white cup on the sofa (no saucer). No saucer seen anywhere outside the kitchen."
+      }
+    ]
+  },
+  "output": null,
+  "status": "not_implemented",
+  "note": "parse_mission"
+}

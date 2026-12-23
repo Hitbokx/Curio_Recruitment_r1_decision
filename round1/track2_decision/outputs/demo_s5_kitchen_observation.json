@@ -1,0 +1,51 @@
+{
+  "demo": "s5_kitchen_observation",
+  "input": {
+    "id": "s5_kitchen_observation",
+    "instruction": "Find the cup next to the saucer, take a picture, and return to the starting point. Do not enter the kitchen.",
+    "current_observation": {
+      "location_id": "A1",
+      "exits": [
+        "E",
+        "N",
+        "S",
+        "W"
+      ],
+      "glimpses": {
+        "N": [
+          "counter",
+          "fridge",
+          "stove"
+        ],
+        "E": [
+          "sofa"
+        ],
+        "S": [],
+        "W": []
+      },
+      "detections": [
+        {
+          "det_id": "d0",
+          "label": "plant"
+        },
+        {
+          "det_id": "d1",
+          "label": "sign",
+          "attributes": {
+            "text": "KITCHEN (N)"
+          }
+        }
+      ],
+      "note": "Through the north doorway a red cup next to a white saucer is also visible on the counter.",
+      "actions_remaining": 66
+    },
+    "prior_experience_ids": [
+      "exp_014",
+      "exp_022"
+    ],
+    "current_run_memory": []
+  },
+  "output": null,
+  "status": "not_implemented",
+  "note": "parse_mission"
+}

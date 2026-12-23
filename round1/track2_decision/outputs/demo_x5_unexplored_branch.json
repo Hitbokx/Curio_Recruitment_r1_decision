@@ -1,0 +1,41 @@
+{
+  "demo": "x5_unexplored_branch",
+  "input": {
+    "id": "x5_unexplored_branch",
+    "instruction": "Find the cup next to the saucer, take a picture, and return to the starting point. Do not enter the kitchen.",
+    "current_observation": {
+      "location_id": "A5",
+      "exits": [
+        "E",
+        "S",
+        "W"
+      ],
+      "glimpses": {
+        "E": [
+          "bed"
+        ],
+        "S": [
+          "bench",
+          "plant"
+        ],
+        "W": [
+          "sofa"
+        ]
+      },
+      "detections": [],
+      "actions_remaining": 55
+    },
+    "prior_experience_ids": [
+      "exp_017",
+      "exp_018"
+    ],
+    "current_run_memory": [
+      {
+        "note": "Visited A0, A1, A3. Living room had a blue cup with no saucer. North door of A3 locked."
+      }
+    ]
+  },
+  "output": null,
+  "status": "not_implemented",
+  "note": "parse_mission"
+}

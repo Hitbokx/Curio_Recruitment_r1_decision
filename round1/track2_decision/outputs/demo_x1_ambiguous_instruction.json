@@ -1,0 +1,20 @@
+{
+  "demo": "x1_ambiguous_instruction",
+  "input": {
+    "id": "x1_ambiguous_instruction",
+    "instruction": "Go get a picture of the cup.",
+    "current_observation": {
+      "location_id": "L0",
+      "exits": [
+        "N"
+      ],
+      "detections": [],
+      "actions_remaining": 60
+    },
+    "prior_experience_ids": [],
+    "current_run_memory": []
+  },
+  "output": null,
+  "status": "not_implemented",
+  "note": "parse_mission"
+}

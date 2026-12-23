@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+
+# Secrets / local config
+.env
+*.key
+
+# Simulator generated run artifacts (keep round1/track2_decision/outputs/ tracked!)
+runs/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
