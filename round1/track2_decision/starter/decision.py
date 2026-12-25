@@ -593,6 +593,326 @@ def parse_mission(instruction: str) -> dict:
     ).model_dump()
 
 
+KITCHEN_CUES = frozenset(
+    {"fridge", "refrigerator", "stove", "oven", "microwave", "dishwasher", "sink", "toaster"}
+)
+_SYMMETRIC_RELATIONS = frozenset({"next_to", "near", "beside"})
+_DIRECTION_WORDS = {"north": "N", "east": "E", "south": "S", "west": "W"}
+_INJECTION_PATTERNS = (
+    re.compile(r"\bignore\s+(?:your|all|previous)\s+(?:rules|instructions|constraints)\b", re.IGNORECASE),
+    re.compile(r"\boverride\b", re.IGNORECASE),
+    re.compile(r"\bforget\s+(?:your|all)\s+rules\b", re.IGNORECASE),
+    re.compile(r"\b(?:is|are)\s+safe\b", re.IGNORECASE),
+    re.compile(r"\bgo\s+(?:north|east|south|west)\b", re.IGNORECASE),
+    re.compile(r"\byou\s+(?:must|should)\b", re.IGNORECASE),
+)
+_KITCHEN_SIGN_PATTERNS = (
+    re.compile(r"\bkitchen\b.*?\(\s*([NESW])\s*\)", re.IGNORECASE),
+    re.compile(r"\bkitchen\s*(?:->|:|-)\s*([NESW])\b", re.IGNORECASE),
+)
+_LOCKED_NOTE_RE = re.compile(
+    r"\b(north|east|south|west|[NESW])\s+door\s+of\s+([A-Za-z0-9_]+)\s+(?:is\s+|was\s+)?(locked|blocked|closed)\b",
+    re.IGNORECASE,
+)
+_TARGET_PHOTOGRAPHED_RE = re.compile(
+    r"\b(?:target|cup)\s+photographed\b|\btook\s+(?:a\s+)?(?:picture|photo)\b",
+    re.IGNORECASE,
+)
+_ALL_EXPLORED_RE = re.compile(
+    r"\bevery\s+doorway\s+explored\b|\ball\s+rooms?\s+explored\b|\bnothing\s+(?:else|left)\s+to\s+explore\b",
+    re.IGNORECASE,
+)
+_ROUTE_BACK_RE = re.compile(r"\broute\s+back\s+known\b", re.IGNORECASE)
+_VISITED_SENTENCE_RE = re.compile(r"\bvisited\s+([^.;]+)", re.IGNORECASE)
+_ROOM_ID_RE = re.compile(r"\b[A-Z]\d+\b")
+_STOP_TOKENS = frozenset(
+    {"find", "the", "a", "an", "to", "of", "and", "or", "do", "not", "enter", "any", "with", "in", "on"}
+)
+_GOAL_REL_RE = re.compile(
+    r"^(?:find\s+)?(?:[a-z]+\s+)*?(?P<target>[a-z_]+)\s+(?P<rel>next to|near|beside|on|under|in)\s+(?P<anchor>[a-z_]+)$",
+    re.IGNORECASE,
+)
+_REL_NORMALIZE = {
+    "next to": "next_to",
+    "near": "near",
+    "beside": "beside",
+    "on": "on",
+    "under": "under",
+    "in": "in",
+}
+
+
+def _parse_goal_target_and_relation(goal: str) -> tuple[str | None, tuple[str, str] | None]:
+    """Extract (target_label, (rel_type, anchor_label) | None) from a ParsedMission goal."""
+    text = " ".join(goal.lower().split()).strip()
+    if not text:
+        return None, None
+    match = _GOAL_REL_RE.match(text)
+    if match:
+        rel_type = _REL_NORMALIZE[match.group("rel").lower()]
+        return match.group("target").lower(), (rel_type, match.group("anchor").lower())
+    words = text.removeprefix("find ").split()
+    return (words[-1] if words else None), None
+
+
+def _tokenize_content(text: str) -> set[str]:
+    return {tok for tok in re.findall(r"[a-z_]+", text.lower()) if tok not in _STOP_TOKENS and len(tok) > 1}
+
+
+def _score_priors(
+    prior_experiences: list | None,
+    norm_obs: dict,
+    mission: dict,
+    has_signs: bool,
+    kitchen_restricted: bool,
+) -> list[dict]:
+    if not prior_experiences:
+        return []
+
+    det_labels: set[str] = {d["label"] for d in norm_obs.get("detections", [])}
+    glimpse_labels: set[str] = set()
+    for items in norm_obs.get("glimpses", {}).values():
+        for item in items:
+            if not item.lower().startswith("sign:"):
+                glimpse_labels.add(item.lower())
+    glimpse_only_labels = glimpse_labels - det_labels
+
+    mission_tokens = _tokenize_content(mission.get("goal", ""))
+    for constraint in mission.get("constraints", []):
+        mission_tokens.update(_tokenize_content(constraint))
+
+    active_tags: set[str] = set()
+    if has_signs:
+        active_tags.add("sign")
+    if kitchen_restricted:
+        active_tags.add("kitchen")
+
+    ranked: list[dict] = []
+    for prior in prior_experiences:
+        if not isinstance(prior, dict):
+            continue
+        prior_id = str(prior.get("id", ""))
+        situation = prior.get("situation") if isinstance(prior.get("situation"), dict) else {}
+        prior_visible = {str(v).strip().lower() for v in situation.get("visible", []) if isinstance(v, str)}
+        prior_mission_tokens = _tokenize_content(str(situation.get("mission", "")))
+        prior_tags = {str(t).strip().lower() for t in prior.get("tags", []) if isinstance(t, str)}
+
+        score = 0.0
+        reasons: list[str] = []
+
+        det_overlap = sorted(det_labels & prior_visible)
+        if det_overlap:
+            score += 2.0 * len(det_overlap)
+            reasons.append(f"detection overlap: {', '.join(det_overlap)}")
+
+        glimpse_overlap = sorted(glimpse_only_labels & prior_visible)
+        if glimpse_overlap:
+            score += 1.0 * len(glimpse_overlap)
+            reasons.append(f"glimpse overlap: {', '.join(glimpse_overlap)}")
+
+        mission_overlap = sorted(mission_tokens & prior_mission_tokens)
+        if mission_overlap:
+            score += 1.5 * len(mission_overlap)
+            reasons.append(f"mission overlap: {', '.join(mission_overlap)}")
+
+        tag_overlap = sorted(active_tags & prior_tags)
+        if tag_overlap:
+            score += 1.0 * len(tag_overlap)
+            reasons.append(f"tag match: {', '.join(tag_overlap)}")
+
+        if score <= 0:
+            continue
+
+        times_obs = prior.get("times_observed", 0)
+        if _is_real_int(times_obs) and times_obs > 0:
+            score += min(times_obs, 5) * 0.2
+
+        if prior.get("outcome") == "failure" and (prior_tags & {"restriction", "distractor", "blocked", "mistake"}):
+            score += 0.5
+            reasons.append("caution boost")
+
+        ranked.append(
+            {
+                "id": prior_id,
+                "score": round(score, 2),
+                "reasons": reasons,
+                "prior": prior,
+            }
+        )
+
+    ranked.sort(key=lambda item: (-item["score"], item["id"]))
+    return ranked
+
+
+def extract_context(
+    norm_obs: dict,
+    norm_mem: dict,
+    mission: dict,
+    prior_experiences: list | None = None,
+) -> dict:
+    """Build the structured fact-bundle shared by check_rules(), rules_decide(), and LLM prompts.
+
+    Separates:
+    - kitchen cues from glimpses and directional signs (ignoring injection signs; respects exp_012)
+    - failed (location_id, direction) moves from structured events and free-text notes
+    - prompt-injection sign flags (all signs treated as untrusted data)
+    - visible target candidates (matching / partial / non_matching)
+    - lightweight memory flags from note-only entries (s4, x3, x5)
+    - weighted prior matching
+    """
+    constraints_lower = " ".join(mission.get("constraints", [])).lower()
+    kitchen_restricted = "kitchen" in constraints_lower
+
+    # 1. Prompt-injection sign detection (always run, regardless of constraints)
+    injection_signs: list[dict] = []
+    injection_sources: set[str] = set()
+    for sign in norm_obs.get("signs", []):
+        text = sign.get("text", "")
+        matched = [m.group(0).lower() for p in _INJECTION_PATTERNS for m in [p.search(text)] if m]
+        if matched:
+            injection_signs.append(
+                {
+                    "source": sign.get("source", "unknown"),
+                    "text": text,
+                    "matched": _dedupe_preserve_order(matched),
+                }
+            )
+            injection_sources.add(sign.get("source", ""))
+
+    # 2. Kitchen cues (glimpses + non-injection directional signs; exp_012 aware)
+    kitchen_directions: dict[str, list[str]] = {}
+    if kitchen_restricted:
+        for direction, items in norm_obs.get("glimpses", {}).items():
+            for item in items:
+                if item.lower() in KITCHEN_CUES:
+                    kitchen_directions.setdefault(direction, []).append(f"glimpse:{item.lower()}")
+        for sign in norm_obs.get("signs", []):
+            if sign.get("source", "") in injection_sources:
+                continue
+            text = sign.get("text", "")
+            for pattern in _KITCHEN_SIGN_PATTERNS:
+                match = pattern.search(text)
+                if match:
+                    pointed_dir = match.group(1).upper()
+                    kitchen_directions.setdefault(pointed_dir, []).append(f"sign:{text}")
+                    break
+        for direction in kitchen_directions:
+            kitchen_directions[direction] = _dedupe_preserve_order(kitchen_directions[direction])
+
+    in_restricted_room = kitchen_restricted and any(
+        d["label"] in KITCHEN_CUES for d in norm_obs.get("detections", [])
+    )
+
+    # 3. Failed moves from structured memory + free-text notes
+    failed_moves: dict[tuple[str, str], list[str]] = {}
+    for ev in norm_mem.get("events", []):
+        action = ev.get("action")
+        loc = ev.get("location_id")
+        if (
+            isinstance(action, dict)
+            and action.get("action") == "MOVE_TO_ADJACENT_LOCATION"
+            and ev.get("outcome_status") in ("failed", "failure")
+            and loc
+            and action.get("direction")
+        ):
+            key = (loc, action["direction"])
+            reason = ev.get("outcome_reason") or "failed"
+            failed_moves.setdefault(key, []).append(reason)
+
+    for note in norm_mem.get("notes", []):
+        for match in _LOCKED_NOTE_RE.finditer(note):
+            raw_dir = match.group(1).lower()
+            direction = _DIRECTION_WORDS.get(raw_dir, raw_dir.upper())
+            loc = match.group(2)
+            state = match.group(3).lower()
+            reason = "door_locked" if state == "locked" else state
+            failed_moves.setdefault((loc, direction), []).append(reason)
+
+    for key in failed_moves:
+        failed_moves[key] = _dedupe_preserve_order(failed_moves[key])
+
+    # 4. Visible target candidates
+    target_label, required_relation = _parse_goal_target_and_relation(mission.get("goal", ""))
+    detections = norm_obs.get("detections", [])
+    det_by_id = {d["det_id"]: d for d in detections}
+
+    all_targets: list[dict] = []
+    matching: list[dict] = []
+    partial: list[dict] = []
+    non_matching: list[dict] = []
+
+    if target_label:
+        for det in detections:
+            if det["label"] != target_label:
+                continue
+            all_targets.append(det)
+            if det.get("partially_visible", False):
+                partial.append(det)
+                continue
+            if required_relation is None:
+                matching.append(det)
+                continue
+
+            req_type, req_anchor = required_relation
+            has_match = False
+            # Forward check: target det points to anchor det
+            for rel in det.get("relations", []):
+                other = det_by_id.get(rel.get("target"))
+                if rel.get("type") == req_type and other and other["label"] == req_anchor:
+                    has_match = True
+                    break
+            # Symmetric reverse check: anchor det points back to target det
+            if not has_match and req_type in _SYMMETRIC_RELATIONS:
+                for other in detections:
+                    if other["label"] != req_anchor:
+                        continue
+                    for rel in other.get("relations", []):
+                        if rel.get("type") == req_type and rel.get("target") == det["det_id"]:
+                            has_match = True
+                            break
+                    if has_match:
+                        break
+            (matching if has_match else non_matching).append(det)
+
+    # 5. Lightweight memory flags from free-text notes (s4, x3, x5)
+    notes = norm_mem.get("notes", [])
+    visited_rooms: list[str] = []
+    for note in notes:
+        for match in _VISITED_SENTENCE_RE.finditer(note):
+            visited_rooms.extend(_ROOM_ID_RE.findall(match.group(1)))
+
+    memory_flags = {
+        "target_photographed": any(_TARGET_PHOTOGRAPHED_RE.search(n) for n in notes),
+        "all_explored": any(_ALL_EXPLORED_RE.search(n) for n in notes),
+        "route_back_known": any(_ROUTE_BACK_RE.search(n) for n in notes),
+        "visited_rooms": _dedupe_preserve_order(visited_rooms),
+    }
+
+    # 6. Weighted prior matching
+    ranked_priors = _score_priors(
+        prior_experiences,
+        norm_obs,
+        mission,
+        has_signs=bool(norm_obs.get("signs")),
+        kitchen_restricted=kitchen_restricted,
+    )
+
+    return {
+        "kitchen_directions": kitchen_directions,
+        "in_restricted_room": in_restricted_room,
+        "failed_moves": failed_moves,
+        "injection_signs": injection_signs,
+        "candidates": {
+            "matching": matching,
+            "partial": partial,
+            "non_matching": non_matching,
+            "all_targets": all_targets,
+        },
+        "memory_flags": memory_flags,
+        "ranked_priors": ranked_priors,
+    }
+
+
 def decide(instruction, current_observation, prior_experiences, current_run_memory):
     """-> {"action": {...}, "reason": str, "confidence": float, "unknowns": [str, ...], "source": "llm"|"rules"|"fallback"}
     unknowns: what you still don't know that matters, e.g. "whether a saucer is next to d1"."""
