@@ -11,6 +11,7 @@ sys.path.insert(0, str(STARTER_DIR))
 
 from schemas import (  # noqa: E402
     ACTION_ADAPTER,
+    DecisionOutput,
     ExploreAction,
     InspectAction,
     MoveAction,
@@ -19,6 +20,7 @@ from schemas import (  # noqa: E402
     StopAndReportAction,
     TakePictureAction,
     validate_action,
+    validate_decision_output,
     validate_parsed_mission,
 )
 
@@ -242,3 +244,80 @@ def test_validate_action_helper_formats_errors():
     wrong_type_action, wrong_type_errors = validate_action(123)  # type: ignore[arg-type]
     assert wrong_type_action is None
     assert "expected JSON string or dict" in wrong_type_errors[0]
+
+
+# ---------------------------------------------------------------------------
+# DecisionOutput schema tests
+# ---------------------------------------------------------------------------
+
+
+EXAMPLE_DECISION = {
+    "action": {"action": "INSPECT", "target": "d1"},
+    "reason": "The cup is partly hidden. Inspecting costs one step.",
+    "confidence": 0.6,
+    "unknowns": ["whether a saucer is next to d1"],
+    "source": "rules",
+}
+
+
+def test_valid_decision_output_round_trip():
+    decision = DecisionOutput.model_validate(EXAMPLE_DECISION)
+    assert decision.model_dump() == EXAMPLE_DECISION
+
+    from_json = DecisionOutput.model_validate_json(json.dumps(EXAMPLE_DECISION))
+    assert from_json.model_dump() == EXAMPLE_DECISION
+
+
+def test_decision_output_confidence_bounds_and_strict_types():
+    # JSON integers 0 and 1 are valid confidence values in Pydantic v2 strict float
+    assert DecisionOutput.model_validate({**EXAMPLE_DECISION, "confidence": 0}).confidence == 0.0
+    assert DecisionOutput.model_validate({**EXAMPLE_DECISION, "confidence": 1}).confidence == 1.0
+
+    for bad_conf in (-0.01, 1.01, float("nan"), float("inf"), "0.6", True):
+        with pytest.raises(ValidationError):
+            DecisionOutput.model_validate({**EXAMPLE_DECISION, "confidence": bad_conf})
+
+
+def test_decision_output_rejects_bad_source_reason_and_extra():
+    with pytest.raises(ValidationError):
+        DecisionOutput.model_validate({**EXAMPLE_DECISION, "source": "mock"})
+
+    with pytest.raises(ValidationError):
+        DecisionOutput.model_validate({**EXAMPLE_DECISION, "reason": "   "})
+
+    with pytest.raises(ValidationError):
+        DecisionOutput.model_validate({**EXAMPLE_DECISION, "extra": "nope"})
+
+    with pytest.raises(ValidationError):
+        DecisionOutput.model_validate(
+            {**EXAMPLE_DECISION, "action": {"action": "EXPLORE", "target": "d1"}}
+        )
+
+
+def test_decision_output_json_schema_is_top_level_object():
+    schema = DecisionOutput.model_json_schema()
+    assert schema["type"] == "object"
+    assert schema["additionalProperties"] is False
+    assert set(schema["required"]) == {"action", "reason", "confidence", "source"}
+    assert schema["properties"]["source"]["enum"] == ["rules", "llm", "fallback"]
+    assert schema["properties"]["confidence"]["minimum"] == 0.0
+    assert schema["properties"]["confidence"]["maximum"] == 1.0
+
+
+def test_validate_decision_output_helper_formats_errors():
+    ok_dec, ok_errors = validate_decision_output(json.dumps(EXAMPLE_DECISION))
+    assert isinstance(ok_dec, DecisionOutput)
+    assert ok_errors == []
+
+    bad_dec, bad_errors = validate_decision_output(
+        '{"action": {"action": "EXPLORE"}, "reason": "", "confidence": 1.5, "source": "gpt"}'
+    )
+    assert bad_dec is None
+    joined = "\n".join(bad_errors)
+    assert "reason:" in joined
+    assert "confidence:" in joined
+    assert "source:" in joined
+
+    wrong_dec, wrong_errors = validate_decision_output(["not", "a", "dict"])  # type: ignore[arg-type]
+    assert wrong_dec is None
+    assert "expected JSON string or dict" in wrong_errors[0]

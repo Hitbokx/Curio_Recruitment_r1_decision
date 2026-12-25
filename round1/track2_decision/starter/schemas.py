@@ -23,6 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 EvidenceType = Literal["photo", "report", "unknown"]
 FinishCondition = Literal["return to start", "stop after evidence", "unknown"]
 Direction = Literal["N", "E", "S", "W"]
+DecisionSource = Literal["rules", "llm", "fallback"]
 
 # Shared strict config reused across every schema model.
 STRICT_CONFIG = ConfigDict(
@@ -203,6 +204,48 @@ Action = Annotated[
 ACTION_ADAPTER: TypeAdapter[Action] = TypeAdapter(Action)
 
 
+class DecisionOutput(BaseModel):
+    """Exact return shape of decide() (Track 2 spec, PDF p. 6 & interface_contract.md).
+
+    Example:
+        {
+            "action": {"action": "INSPECT", "target": "d1"},
+            "reason": "The cup is partly hidden. Inspecting costs one step.",
+            "confidence": 0.6,
+            "unknowns": ["whether a saucer is next to d1"],
+            "source": "rules",
+        }
+    """
+
+    model_config = STRICT_CONFIG
+
+    action: Action = Field(
+        ...,
+        description="Exactly one validated action object from the six allowed actions.",
+    )
+    reason: str = Field(
+        ...,
+        min_length=1,
+        max_length=500,
+        description="Short explanation naming the observation, memory, or prior that informed the choice.",
+    )
+    confidence: float = Field(
+        ...,
+        ge=0.0,
+        le=1.0,
+        allow_inf_nan=False,
+        description="Confidence in this decision from 0.0 (no confidence) to 1.0 (certain).",
+    )
+    unknowns: list[str] = Field(
+        default_factory=list,
+        description="Important facts that are still unknown (for example: 'whether a saucer is next to d1').",
+    )
+    source: DecisionSource = Field(
+        ...,
+        description="Which component produced the final decision: 'rules', 'llm', or 'fallback'.",
+    )
+
+
 def _format_validation_errors(exc: ValidationError) -> list[str]:
     """Turn a Pydantic ValidationError into concise readable strings.
 
@@ -258,3 +301,25 @@ def validate_action(
     except ValidationError as exc:
         return None, _format_validation_errors(exc)
     return action, []
+
+
+def validate_decision_output(
+    data: str | dict,
+) -> tuple[DecisionOutput | None, list[str]]:
+    """Validate raw JSON text or a Python dict as a DecisionOutput.
+
+    Returns:
+        (decision, []) on success, or (None, [error_messages]) on failure.
+    """
+    try:
+        if isinstance(data, str):
+            decision = DecisionOutput.model_validate_json(data)
+        elif isinstance(data, dict):
+            decision = DecisionOutput.model_validate(data)
+        else:
+            return None, [
+                f"root: expected JSON string or dict, got {type(data).__name__}"
+            ]
+    except ValidationError as exc:
+        return None, _format_validation_errors(exc)
+    return decision, []
