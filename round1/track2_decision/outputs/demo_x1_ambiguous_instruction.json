@@ -14,7 +14,32 @@
     "prior_experience_ids": [],
     "current_run_memory": []
   },
-  "output": null,
-  "status": "not_implemented",
-  "note": "parse_mission"
+  "output": {
+    "mission": {
+      "goal": "find cup",
+      "required_evidence": "photo",
+      "constraints": [],
+      "finish": "unknown",
+      "missing_or_ambiguous": [
+        "whether to return to start",
+        "which cup is requested"
+      ]
+    },
+    "decision": {
+      "action": {
+        "action": "EXPLORE"
+      },
+      "reason": "No doorway glimpses available yet; exploring adjacent doorways first.",
+      "confidence": 0.8,
+      "unknowns": [
+        "whether to return to start",
+        "which cup is requested",
+        "what lies beyond unexplored doorways"
+      ],
+      "source": "rules",
+      "format_problems": []
+    }
+  },
+  "status": "ok",
+  "note": ""
 }

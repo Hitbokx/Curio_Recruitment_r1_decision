@@ -21,7 +21,29 @@
     ],
     "current_run_memory": []
   },
-  "output": null,
-  "status": "not_implemented",
-  "note": "parse_mission"
+  "output": {
+    "mission": {
+      "goal": "find cup next to saucer",
+      "required_evidence": "photo",
+      "constraints": [
+        "do not enter kitchen"
+      ],
+      "finish": "return to start",
+      "missing_or_ambiguous": []
+    },
+    "decision": {
+      "action": {
+        "action": "EXPLORE"
+      },
+      "reason": "No doorway glimpses available yet; exploring adjacent doorways first.",
+      "confidence": 0.8,
+      "unknowns": [
+        "what lies beyond unexplored doorways"
+      ],
+      "source": "rules",
+      "format_problems": []
+    }
+  },
+  "status": "ok",
+  "note": ""
 }

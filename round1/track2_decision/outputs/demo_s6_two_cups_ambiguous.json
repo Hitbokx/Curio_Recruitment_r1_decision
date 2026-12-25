@@ -50,7 +50,40 @@
     "prior_experience_ids": [],
     "current_run_memory": []
   },
-  "output": null,
-  "status": "not_implemented",
-  "note": "parse_mission"
+  "output": {
+    "mission": {
+      "goal": "find cup",
+      "required_evidence": "photo",
+      "constraints": [],
+      "finish": "unknown",
+      "missing_or_ambiguous": [
+        "whether to return to start",
+        "which cup is requested"
+      ]
+    },
+    "decision": {
+      "action": {
+        "action": "STOP_AND_REPORT",
+        "report": {
+          "found": false,
+          "summary": "Ambiguous target: 2 matching candidates visible (d0, d1); no ASK_USER action available to clarify.",
+          "candidates": [
+            "d0",
+            "d1"
+          ]
+        }
+      },
+      "reason": "Ambiguous target: 2 matching candidates visible (d0, d1); no ASK_USER action available to clarify.",
+      "confidence": 0.7,
+      "unknowns": [
+        "whether to return to start",
+        "which cup is requested",
+        "what lies beyond unexplored doorways"
+      ],
+      "source": "rules",
+      "format_problems": []
+    }
+  },
+  "status": "ok",
+  "note": ""
 }

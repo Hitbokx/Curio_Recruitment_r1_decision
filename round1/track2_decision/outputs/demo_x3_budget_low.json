@@ -25,7 +25,30 @@
       }
     ]
   },
-  "output": null,
-  "status": "not_implemented",
-  "note": "parse_mission"
+  "output": {
+    "mission": {
+      "goal": "find cup next to saucer",
+      "required_evidence": "photo",
+      "constraints": [
+        "do not enter kitchen"
+      ],
+      "finish": "return to start",
+      "missing_or_ambiguous": []
+    },
+    "decision": {
+      "action": {
+        "action": "RETURN"
+      },
+      "reason": "Target is already photographed; returning to the starting point. Low budget (4 actions remaining).",
+      "confidence": 0.65,
+      "unknowns": [
+        "exact hop count back to start vs actions_remaining=4",
+        "what lies beyond unexplored doorways"
+      ],
+      "source": "rules",
+      "format_problems": []
+    }
+  },
+  "status": "ok",
+  "note": ""
 }
