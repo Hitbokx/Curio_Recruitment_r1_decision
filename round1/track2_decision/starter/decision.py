@@ -6,9 +6,9 @@ import json
 import re
 
 try:
-    from schemas import ParsedMission
+    from schemas import DecisionOutput, ParsedMission
 except ImportError:
-    from .schemas import ParsedMission
+    from .schemas import DecisionOutput, ParsedMission
 
 VALID_DIRECTIONS = frozenset({"N", "E", "S", "W"})
 
@@ -913,10 +913,295 @@ def extract_context(
     }
 
 
-def decide(instruction, current_observation, prior_experiences, current_run_memory):
+# Direction scoring weights for MOVE selection in rules_decide()
+_PROMISING_ROOM_ITEMS = frozenset(
+    {"dining_table", "table", "shelf", "desk", "cup", "saucer", "sofa", "tv", "bed", "bench"}
+)
+_LOW_VALUE_ITEMS = frozenset({"shoe_rack", "box"})
+
+
+def _score_move_direction(
+    direction: str,
+    norm_obs: dict,
+    norm_mem: dict,
+    ctx: dict,
+) -> tuple[float, list[str]]:
+    """Score a safe, allowed exit direction using glimpses, memory, and simple room heuristics."""
+    score = 0.0
+    reasons: list[str] = []
+
+    items = [item.lower() for item in norm_obs.get("glimpses", {}).get(direction, [])]
+    promising = sorted({i for i in items if i in _PROMISING_ROOM_ITEMS})
+    low_val = sorted({i for i in items if i in _LOW_VALUE_ITEMS})
+
+    if promising:
+        score += 2.0 * len(promising)
+        reasons.append(f"promising glimpse: {', '.join(promising)}")
+    if not items:
+        score += 0.5
+        reasons.append("unseen room contents")
+    if low_val:
+        score -= 1.0 * len(low_val)
+        reasons.append(f"low-value glimpse: {', '.join(low_val)}")
+
+    # Discourage immediately backtracking to the room we just stepped from
+    opposite = {"N": "S", "S": "N", "E": "W", "W": "E"}
+    for ev in reversed(norm_mem.get("events", [])):
+        ev_act = ev.get("action")
+        if (
+            isinstance(ev_act, dict)
+            and ev_act.get("action") == "MOVE_TO_ADJACENT_LOCATION"
+            and ev.get("outcome_status") == "success"
+            and ev_act.get("direction") in opposite
+        ):
+            if direction == opposite[ev_act["direction"]]:
+                score -= 2.5
+                reasons.append("backtracks to previous room")
+            break
+
+    # Discourage sofa/living_room if memory note already reported a non-matching cup there (x5)
+    notes_lower = " ".join(norm_mem.get("notes", [])).lower()
+    if "sofa" in items and "living room" in notes_lower and "no saucer" in notes_lower:
+        score -= 1.5
+        reasons.append("living room already noted with no saucer")
+
+    return score, reasons
+
+
+def _collect_unknowns(norm_obs: dict, mission: dict, ctx: dict, *, has_photo: bool) -> list[str]:
+    """Gather concise, decision-relevant unknowns for DecisionOutput.unknowns."""
+    unknowns: list[str] = []
+
+    for item in mission.get("missing_or_ambiguous", []):
+        unknowns.append(item)
+
+    if ctx.get("injection_signs"):
+        unknowns.append("untrusted sign content detected; ignored as directive")
+
+    for det in ctx["candidates"]["partial"]:
+        unknowns.append(f"hidden attributes/relations of partially visible {det['label']} ({det['det_id']})")
+
+    note = norm_obs.get("note")
+    if note and "kitchen" in " ".join(mission.get("constraints", [])).lower():
+        if "cup" in note.lower() and ctx.get("kitchen_directions"):
+            unknowns.append("target glimpsed through restricted kitchen doorway; not entered")
+
+    remaining = norm_obs.get("actions_remaining")
+    if has_photo and mission.get("finish") == "return to start" and remaining is not None and remaining <= 6:
+        unknowns.append(f"exact hop count back to start vs actions_remaining={remaining}")
+
+    if not norm_obs.get("glimpses") and norm_obs.get("exits"):
+        unknowns.append("what lies beyond unexplored doorways")
+
+    return _dedupe_preserve_order(unknowns)
+
+
+def _is_legal(action: dict, norm_obs: dict, mission: dict, norm_mem: dict, ctx: dict) -> bool:
+    """True if both check_format() and check_rules() pass with zero problems."""
+    return (
+        check_format(action, norm_obs) == []
+        and check_rules(action, norm_obs, mission, norm_mem, context=ctx) == []
+    )
+
+
+def rules_decide(
+    norm_obs: dict,
+    norm_mem: dict,
+    mission: dict,
+    ctx: dict,
+    *,
+    source: str = "rules",
+) -> dict:
+    """Deterministic 8-rung priority ladder (mirrors Behavior Tree Selector semantics).
+
+    Priority:
+    1. RETURN if target photographed and finish == "return to start" (and legal)
+    2. STOP_AND_REPORT(found=True) if target photographed and finish != "return to start"
+    3. STOP_AND_REPORT(found=False) if all explored or budget exhausted
+    4. TAKE_PICTURE if exactly one matching target is visible
+    5. STOP_AND_REPORT(found=False) if multiple matching targets are visible (s6 abstention)
+    6. INSPECT if a partially visible target is present (s7)
+    7. EXPLORE if glimpses are missing and budget allows
+    8. MOVE_TO_ADJACENT_LOCATION to highest-scoring allowed exit
+    9. Safe STOP_AND_REPORT(found=False) fallback when no legal move remains
+    """
+    has_photo = _has_taken_photo(norm_mem, ctx)
+    finish = mission.get("finish")
+    remaining = norm_obs.get("actions_remaining")
+    matching = ctx["candidates"]["matching"]
+    partial = ctx["candidates"]["partial"]
+    memory_flags = ctx["memory_flags"]
+    unknowns = _collect_unknowns(norm_obs, mission, ctx, has_photo=has_photo)
+
+    def _pack(action: dict, reason: str, confidence: float) -> dict:
+        return DecisionOutput.model_validate(
+            {
+                "action": action,
+                "reason": reason[:500],
+                "confidence": confidence,
+                "unknowns": unknowns,
+                "source": source,
+            }
+        ).model_dump()
+
+    # Rung 1: Target already photographed and mission requires returning
+    if has_photo and finish == "return to start":
+        act = {"action": "RETURN"}
+        if _is_legal(act, norm_obs, mission, norm_mem, ctx):
+            reason = "Target is already photographed; returning to the starting point."
+            if remaining is not None and remaining <= 6:
+                reason += f" Low budget ({remaining} actions remaining)."
+            return _pack(act, reason, 0.85 if (remaining is None or remaining > 4) else 0.65)
+
+    # Rung 2: Target photographed and no return required
+    if has_photo and finish != "return to start":
+        act = {
+            "action": "STOP_AND_REPORT",
+            "report": {"found": True, "summary": "Target photographed; mission complete."},
+        }
+        if _is_legal(act, norm_obs, mission, norm_mem, ctx):
+            return _pack(act, "Target photographed and no return to start requested.", 0.9)
+
+    # Rung 3: Budget exhausted or all non-restricted rooms explored
+    if (remaining is not None and remaining <= 0) or memory_flags.get("all_explored"):
+        why = (
+            "Action budget exhausted before finding the target."
+            if (remaining is not None and remaining <= 0)
+            else "All accessible non-restricted doorways have been explored without finding the target."
+        )
+        act = {"action": "STOP_AND_REPORT", "report": {"found": False, "summary": why}}
+        return _pack(act, why, 0.85)
+
+    # Rung 4: Exactly one matching target visible -> TAKE_PICTURE
+    if len(matching) == 1:
+        det = matching[0]
+        act = {"action": "TAKE_PICTURE", "target": det["det_id"]}
+        if _is_legal(act, norm_obs, mission, norm_mem, ctx):
+            return _pack(
+                act,
+                f"Unique matching {det['label']} ({det['det_id']}) is visible; taking evidence photo.",
+                0.92,
+            )
+
+    # Rung 5: Multiple matching targets visible -> safe abstention (s6 policy, Decision #5)
+    if len(matching) > 1:
+        candidate_ids = [d["det_id"] for d in matching]
+        summary = (
+            f"Ambiguous target: {len(matching)} matching candidates visible "
+            f"({', '.join(candidate_ids)}); no ASK_USER action available to clarify."
+        )
+        act = {
+            "action": "STOP_AND_REPORT",
+            "report": {"found": False, "summary": summary, "candidates": candidate_ids},
+        }
+        return _pack(act, summary, 0.7)
+
+    # Rung 6: Partially visible target -> INSPECT (s7)
+    if partial:
+        det = partial[0]
+        act = {"action": "INSPECT", "target": det["det_id"]}
+        if _is_legal(act, norm_obs, mission, norm_mem, ctx):
+            return _pack(
+                act,
+                f"Target candidate {det['label']} ({det['det_id']}) is partially visible; inspecting closer.",
+                0.8,
+            )
+
+    # Rung 7: Explore if we have not glimpsed doorways yet
+    if not norm_obs.get("glimpses") and norm_obs.get("exits"):
+        act = {"action": "EXPLORE"}
+        if _is_legal(act, norm_obs, mission, norm_mem, ctx):
+            return _pack(act, "No doorway glimpses available yet; exploring adjacent doorways first.", 0.8)
+
+    # Rung 8: Move to the highest-scoring safe, allowed exit
+    scored_moves: list[tuple[float, str, list[str]]] = []
+    for direction in norm_obs.get("exits", []):
+        act = {"action": "MOVE_TO_ADJACENT_LOCATION", "direction": direction}
+        if _is_legal(act, norm_obs, mission, norm_mem, ctx):
+            score, reasons = _score_move_direction(direction, norm_obs, norm_mem, ctx)
+            scored_moves.append((score, direction, reasons))
+
+    if scored_moves:
+        scored_moves.sort(key=lambda item: (-item[0], item[1]))
+        best_score, best_dir, best_reasons = scored_moves[0]
+        reason_detail = "; ".join(best_reasons) if best_reasons else "safe allowed exit"
+        return _pack(
+            {"action": "MOVE_TO_ADJACENT_LOCATION", "direction": best_dir},
+            f"Moving {best_dir} ({reason_detail}; score={best_score:.1f}).",
+            0.72,
+        )
+
+    # Rung 9: Safe fallback when no legal move remains
+    summary = "No safe allowed actions remain to continue searching for the target."
+    return _pack(
+        {"action": "STOP_AND_REPORT", "report": {"found": False, "summary": summary}},
+        summary,
+        0.55,
+    )
+
+
+def decide(
+    instruction,
+    current_observation,
+    prior_experiences,
+    current_run_memory,
+    *,
+    llm_fn=None,
+    mode="rules",
+):
     """-> {"action": {...}, "reason": str, "confidence": float, "unknowns": [str, ...], "source": "llm"|"rules"|"fallback"}
-    unknowns: what you still don't know that matters, e.g. "whether a saucer is next to d1"."""
-    raise NotImplementedError("decide")
+
+    Keeps the 4 positional parameters required by docs/interface_contract.md.
+    Optional keyword-only `llm_fn` / `mode` enable Round 1 LLM vs rules comparisons.
+    """
+    norm_obs = normalize_observation(current_observation)
+    norm_mem = normalize_memory(current_run_memory)
+    mission = parse_mission(instruction)
+    ctx = extract_context(norm_obs, norm_mem, mission, prior_experiences)
+
+    if mode == "rules" or llm_fn is None:
+        return rules_decide(norm_obs, norm_mem, mission, ctx, source="rules")
+
+    # LLM mode with explicit validation + fallback (wired further in llm.py)
+    last_errors: list[str] = []
+    for _attempt in range(2):
+        try:
+            proposal = llm_fn(
+                instruction=instruction,
+                observation=norm_obs,
+                mission=mission,
+                context=ctx,
+                errors=last_errors,
+            )
+        except Exception as exc:
+            last_errors = [f"llm error: {exc}"]
+            continue
+
+        if not isinstance(proposal, dict) or not isinstance(proposal.get("action"), dict):
+            last_errors = ["LLM proposal must be a dict containing an 'action' dict"]
+            continue
+
+        problems = check_format(proposal["action"], norm_obs) + check_rules(
+            proposal["action"], norm_obs, mission, norm_mem, context=ctx
+        )
+        if problems:
+            last_errors = problems
+            continue
+
+        try:
+            return DecisionOutput.model_validate(
+                {
+                    "action": proposal["action"],
+                    "reason": str(proposal.get("reason", ""))[:500] or "Selected by LLM proposal.",
+                    "confidence": proposal.get("confidence", 0.5),
+                    "unknowns": list(proposal.get("unknowns", [])),
+                    "source": "llm",
+                }
+            ).model_dump()
+        except Exception as exc:
+            last_errors = [f"schema error: {exc}"]
+
+    return rules_decide(norm_obs, norm_mem, mission, ctx, source="fallback")
 
 
 def check_format(action, observation):
