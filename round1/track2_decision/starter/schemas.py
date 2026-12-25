@@ -14,14 +14,27 @@ Why Pydantic v2?
 """
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 # Exact allowed values for structured mission fields.
 # Keeping these tight makes both rule logic and LLM JSON schemas reliable.
 EvidenceType = Literal["photo", "report", "unknown"]
 FinishCondition = Literal["return to start", "stop after evidence", "unknown"]
+Direction = Literal["N", "E", "S", "W"]
+
+# Shared strict config reused across every schema model.
+STRICT_CONFIG = ConfigDict(
+    # Reject any unexpected/hallucinated key (also sets additionalProperties: false
+    # in model_json_schema(), which Ollama structured outputs use).
+    extra="forbid",
+    # Disable silent type coercion (e.g., 123 will NOT become "123",
+    # and a bare string will NOT silently pass where a list is expected).
+    strict=True,
+    # Trim leading/trailing spaces so "   " fails min_length=1.
+    str_strip_whitespace=True,
+)
 
 
 class ParsedMission(BaseModel):
@@ -37,16 +50,7 @@ class ParsedMission(BaseModel):
         }
     """
 
-    model_config = ConfigDict(
-        # Reject any unexpected/hallucinated key (also sets additionalProperties: false
-        # in model_json_schema(), which Ollama structured outputs use).
-        extra="forbid",
-        # Disable silent type coercion (e.g., 123 will NOT become "123",
-        # and a bare string will NOT silently pass where a list is expected).
-        strict=True,
-        # Trim leading/trailing spaces so "   " fails min_length=1.
-        str_strip_whitespace=True,
-    )
+    model_config = STRICT_CONFIG
 
     goal: str = Field(
         ...,
@@ -87,6 +91,118 @@ class ParsedMission(BaseModel):
     )
 
 
+# ---------------------------------------------------------------------------
+# Action schemas (docs/interface_contract.md — 6 allowed actions)
+#
+# Instead of one flat model with many Optional fields (which would allow
+# nonsense combos like EXPLORE + direction="N"), we define one strict model
+# per action and join them into a discriminated union keyed on "action".
+# ---------------------------------------------------------------------------
+
+
+class ExploreAction(BaseModel):
+    """Look through every doorway from the current room (no extra args)."""
+
+    model_config = STRICT_CONFIG
+    action: Literal["EXPLORE"]
+
+
+class MoveAction(BaseModel):
+    """Move through a doorway in one of the four cardinal directions."""
+
+    model_config = STRICT_CONFIG
+    action: Literal["MOVE_TO_ADJACENT_LOCATION"]
+    direction: Direction = Field(
+        ...,
+        description="Cardinal doorway direction to move through: 'N', 'E', 'S', or 'W'.",
+    )
+
+
+class InspectAction(BaseModel):
+    """Take a closer look at a currently detected object (using its det_id)."""
+
+    model_config = STRICT_CONFIG
+    action: Literal["INSPECT"]
+    target: str = Field(
+        ...,
+        min_length=1,
+        max_length=64,
+        description="Current observation detection ID to inspect (for example: 'd1').",
+    )
+
+
+class TakePictureAction(BaseModel):
+    """Save a photo of a currently detected object as mission evidence."""
+
+    model_config = STRICT_CONFIG
+    action: Literal["TAKE_PICTURE"]
+    target: str = Field(
+        ...,
+        min_length=1,
+        max_length=64,
+        description="Current observation detection ID to photograph (for example: 'd0').",
+    )
+
+
+class ReturnAction(BaseModel):
+    """Follow already-walked, open, permitted doorways back to the start."""
+
+    model_config = STRICT_CONFIG
+    action: Literal["RETURN"]
+
+
+class StopReport(BaseModel):
+    """Payload for STOP_AND_REPORT.
+
+    docs/interface_contract.md specifies {"found": bool, "summary": str, ...},
+    so extra="allow" permits optional metadata (e.g., candidates, seen_cups)
+    while still keeping `found` and `summary` strictly validated.
+    """
+
+    model_config = ConfigDict(
+        extra="allow",
+        strict=True,
+        str_strip_whitespace=True,
+    )
+
+    found: bool = Field(
+        ...,
+        description="True only if the mission target was found and confirmed; False otherwise.",
+    )
+    summary: str = Field(
+        ...,
+        min_length=1,
+        max_length=500,
+        description="Concise honest summary of the outcome and evidence.",
+    )
+
+
+class StopAndReportAction(BaseModel):
+    """End the mission and report whether the target was found."""
+
+    model_config = STRICT_CONFIG
+    action: Literal["STOP_AND_REPORT"]
+    report: StopReport = Field(
+        ...,
+        description="Final report object containing at least 'found' (bool) and 'summary' (str).",
+    )
+
+
+Action = Annotated[
+    ExploreAction
+    | MoveAction
+    | InspectAction
+    | TakePictureAction
+    | ReturnAction
+    | StopAndReportAction,
+    Field(discriminator="action"),
+]
+
+# TypeAdapter lets us validate and export JSON Schema for a union type alias,
+# just like BaseModel.model_validate_json() / model_json_schema().
+ACTION_ADAPTER: TypeAdapter[Action] = TypeAdapter(Action)
+
+
 def _format_validation_errors(exc: ValidationError) -> list[str]:
     """Turn a Pydantic ValidationError into concise readable strings.
 
@@ -120,3 +236,25 @@ def validate_parsed_mission(
     except ValidationError as exc:
         return None, _format_validation_errors(exc)
     return mission, []
+
+
+def validate_action(
+    data: str | dict,
+) -> tuple[Action | None, list[str]]:
+    """Validate raw JSON text or a Python dict against the 6-action union.
+
+    Returns:
+        (action_model, []) on success, or (None, [error_messages]) on failure.
+    """
+    try:
+        if isinstance(data, str):
+            action = ACTION_ADAPTER.validate_json(data)
+        elif isinstance(data, dict):
+            action = ACTION_ADAPTER.validate_python(data)
+        else:
+            return None, [
+                f"root: expected JSON string or dict, got {type(data).__name__}"
+            ]
+    except ValidationError as exc:
+        return None, _format_validation_errors(exc)
+    return action, []
