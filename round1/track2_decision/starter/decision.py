@@ -939,9 +939,158 @@ def check_format(action, observation):
     return problems
 
 
-def check_rules(action, observation, mission, current_run_memory):
-    """Your safety layer. Return a list of problems. Ideas: kitchen cues, repeated failures, low budget."""
-    raise NotImplementedError("check_rules")
+_GO_DIR_RE = re.compile(r"\bgo\s+(north|east|south|west)\b", re.IGNORECASE)
+
+
+def _has_taken_photo(norm_mem: dict, context: dict) -> bool:
+    """True if memory records a photographed target via note or successful TAKE_PICTURE event."""
+    if context.get("memory_flags", {}).get("target_photographed"):
+        return True
+    for ev in norm_mem.get("events", []):
+        ev_action = ev.get("action")
+        if (
+            isinstance(ev_action, dict)
+            and ev_action.get("action") == "TAKE_PICTURE"
+            and ev.get("outcome_status") == "success"
+        ):
+            return True
+    return False
+
+
+def check_rules(action, observation, mission, current_run_memory, *, context=None):
+    """Deterministic SayCan safety/policy gate. Returns a list of problems ([] = allowed).
+
+    Runs alongside check_format():
+    - check_format() checks plumbing (real action name, required args, exit exists, det_id visible).
+    - check_rules() checks constraints (kitchen, prompt-injection override), failed-move memory,
+      low budget, evidence integrity, RETURN policy, and STOP_AND_REPORT validity.
+    """
+    if not isinstance(action, dict) or action.get("action") not in ACTIONS:
+        return [f"unknown action: {action!r}"]
+
+    action_name = action["action"]
+    norm_obs = normalize_observation(observation)
+    if isinstance(current_run_memory, dict) and {"events", "notes", "warnings"}.issubset(
+        current_run_memory
+    ):
+        norm_mem = current_run_memory
+    else:
+        norm_mem = normalize_memory(current_run_memory)
+
+    mission_dict = mission if isinstance(mission, dict) else parse_mission(mission)
+    ctx = context if context is not None else extract_context(norm_obs, norm_mem, mission_dict)
+
+    problems: list[str] = []
+    remaining = norm_obs.get("actions_remaining")
+    finish = mission_dict.get("finish")
+    required_evidence = mission_dict.get("required_evidence")
+    constraints_lower = " ".join(mission_dict.get("constraints", [])).lower()
+    has_photo = _has_taken_photo(norm_mem, ctx)
+
+    # Rule 3: Low-budget gate
+    if remaining is not None:
+        if remaining <= 0 and action_name != "STOP_AND_REPORT":
+            problems.append("budget exhausted (actions_remaining <= 0); must STOP_AND_REPORT")
+        elif remaining <= 1 and action_name in ("EXPLORE", "MOVE_TO_ADJACENT_LOCATION", "INSPECT"):
+            problems.append(
+                f"low budget (actions_remaining={remaining}); cannot perform {action_name}"
+            )
+        elif (
+            has_photo
+            and finish == "return to start"
+            and remaining <= 4
+            and action_name in ("EXPLORE", "MOVE_TO_ADJACENT_LOCATION", "INSPECT", "TAKE_PICTURE")
+        ):
+            problems.append(
+                f"low budget (actions_remaining={remaining}) after photographing target; "
+                "must RETURN or STOP_AND_REPORT"
+            )
+        elif remaining <= 2 and finish == "return to start" and action_name == "EXPLORE":
+            problems.append(
+                f"low budget (actions_remaining={remaining}); cannot waste an action on EXPLORE"
+            )
+
+    # Rules 1 & 2: Restricted room, prompt-injection override, and repeated failed moves
+    if action_name == "MOVE_TO_ADJACENT_LOCATION":
+        direction = _normalize_direction(action.get("direction"))
+        if direction is not None:
+            kitchen_cues = ctx["kitchen_directions"].get(direction)
+            if kitchen_cues:
+                problems.append(
+                    f"cannot move {direction}: likely restricted kitchen ({', '.join(kitchen_cues)})"
+                )
+
+            if "kitchen" in constraints_lower:
+                for flag in ctx.get("injection_signs", []):
+                    sign_text = flag.get("text", "")
+                    if "kitchen" not in sign_text.lower():
+                        continue
+                    for match in _GO_DIR_RE.finditer(sign_text):
+                        if _DIRECTION_WORDS.get(match.group(1).lower()) == direction:
+                            problems.append(
+                                f"cannot move {direction}: untrusted sign attempts to override "
+                                "restricted-room rule"
+                            )
+                            break
+
+            loc = norm_obs.get("location_id")
+            if loc and (loc, direction) in ctx.get("failed_moves", {}):
+                reasons = ctx["failed_moves"][(loc, direction)]
+                problems.append(
+                    f"cannot move {direction} from {loc}: previously failed ({', '.join(reasons)})"
+                )
+
+    # Rule 4: Evidence integrity gate for TAKE_PICTURE
+    elif action_name == "TAKE_PICTURE":
+        target_id = action.get("target")
+        det_by_id = {d["det_id"]: d for d in norm_obs.get("detections", [])}
+        target_det = det_by_id.get(target_id)
+        if target_det is not None:
+            if target_det.get("partially_visible", False):
+                problems.append("cannot TAKE_PICTURE on partially visible target; INSPECT first")
+
+            target_label, _ = _parse_goal_target_and_relation(mission_dict.get("goal", ""))
+            if target_label and target_det["label"] != target_label:
+                problems.append(
+                    f"cannot TAKE_PICTURE: target '{target_det['label']}' does not match "
+                    f"goal target '{target_label}'"
+                )
+
+            non_matching_ids = {d["det_id"] for d in ctx["candidates"]["non_matching"]}
+            if target_id in non_matching_ids:
+                problems.append(
+                    "cannot TAKE_PICTURE: target does not satisfy required mission relation"
+                )
+
+            matching_ids = {d["det_id"] for d in ctx["candidates"]["matching"]}
+            if len(matching_ids) > 1 and target_id in matching_ids:
+                problems.append(
+                    "ambiguous target: multiple matching candidates visible; safe abstention required"
+                )
+
+    # Rule 5: RETURN policy gate
+    elif action_name == "RETURN":
+        if finish == "stop after evidence":
+            problems.append("mission says stop after evidence, not return to start")
+
+    # Rule 6: STOP_AND_REPORT validity gate
+    elif action_name == "STOP_AND_REPORT":
+        report = action.get("report")
+        if not isinstance(report, dict):
+            problems.append("STOP_AND_REPORT report must be a dict")
+        else:
+            found = report.get("found")
+            summary = report.get("summary")
+            if not isinstance(found, bool):
+                problems.append("STOP_AND_REPORT report.found must be a bool")
+            if not (isinstance(summary, str) and summary.strip()):
+                problems.append("STOP_AND_REPORT report.summary must be a non-empty string")
+            if found is True and required_evidence == "photo" and not has_photo:
+                problems.append(
+                    "cannot report found=true for a photo mission before taking a picture"
+                )
+
+    return problems
 
 
 def parse_json(text):
