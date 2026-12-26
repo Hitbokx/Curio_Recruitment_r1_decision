@@ -35,7 +35,7 @@
       "action": {
         "action": "EXPLORE"
       },
-      "reason": "No doorway glimpses available yet; exploring adjacent doorways first.",
+      "reason": "No doorway glimpses available yet; exploring adjacent doorways first (priors: exp_015).",
       "confidence": 0.8,
       "unknowns": [
         "what lies beyond unexplored doorways",

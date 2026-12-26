@@ -130,3 +130,10 @@ def test_s2_reason_cites_priors_and_unknowns_flag_empty_glimpse_and_prior_transf
     joined_unknowns = "\n".join(out["unknowns"])
     assert "empty-glimpse doorway(s): N" in joined_unknowns
     assert "prior experience hints" in joined_unknowns
+
+
+def test_s1_explore_reason_cites_prior():
+    scenarios, priors = _load_data()
+    out = _run_sc(scenarios["s1_clear_instruction"], priors)
+    assert out["action"] == {"action": "EXPLORE"}
+    assert "priors: exp_015" in out["reason"]

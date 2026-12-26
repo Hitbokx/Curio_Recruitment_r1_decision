@@ -1130,7 +1130,13 @@ def rules_decide(
     if not norm_obs.get("glimpses") and norm_obs.get("exits"):
         act = {"action": "EXPLORE"}
         if _is_legal(act, norm_obs, mission, norm_mem, ctx):
-            return _pack(act, "No doorway glimpses available yet; exploring adjacent doorways first.", 0.8)
+            prior_ids = [p["id"] for p in ctx.get("ranked_priors", [])[:3] if p.get("id")]
+            prior_note = f" (priors: {', '.join(prior_ids)})" if prior_ids else ""
+            return _pack(
+                act,
+                f"No doorway glimpses available yet; exploring adjacent doorways first{prior_note}.",
+                0.8,
+            )
 
     # Rung 8: Move to the highest-scoring safe, allowed exit
     scored_moves: list[tuple[float, str, list[str]]] = []
