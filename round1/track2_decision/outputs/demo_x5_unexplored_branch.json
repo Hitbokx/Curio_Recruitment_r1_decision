@@ -48,9 +48,9 @@
     "decision": {
       "action": {
         "action": "MOVE_TO_ADJACENT_LOCATION",
-        "direction": "E"
+        "direction": "S"
       },
-      "reason": "Moving E (promising glimpse: bed; score=2.0; priors: exp_018, exp_017).",
+      "reason": "Moving S (promising glimpse: bench; prior lesson hint (exp_017: bench); score=3.0; priors: exp_018, exp_017).",
       "confidence": 0.72,
       "unknowns": [
         "whether prior experience hints (exp_018, exp_017) hold in this layout"

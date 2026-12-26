@@ -965,6 +965,25 @@ def _score_move_direction(
         score -= 1.5
         reasons.append("living room already noted with no saucer")
 
+    # Small bonus when a doorway glimpse matches a successful prior's lesson text (e.g. x5 bench / exp_017)
+    item_set = {i for i in items if not i.startswith("sign:")}
+    if item_set:
+        matched_hints: list[str] = []
+        seen_items: set[str] = set()
+        for entry in ctx.get("ranked_priors", []):
+            prior = entry.get("prior") if isinstance(entry, dict) else None
+            if not isinstance(prior, dict) or prior.get("outcome") != "success":
+                continue
+            lesson_tokens = _tokenize_content(str(prior.get("lesson", "")))
+            hits = sorted((item_set & lesson_tokens) - seen_items)
+            if hits:
+                seen_items.update(hits)
+                score += 1.0 * len(hits)
+                pid = str(entry.get("id") or prior.get("id") or "prior")
+                matched_hints.append(f"{pid}: {', '.join(hits)}")
+        if matched_hints:
+            reasons.append(f"prior lesson hint ({'; '.join(matched_hints)})")
+
     return score, reasons
 
 

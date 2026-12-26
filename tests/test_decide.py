@@ -58,7 +58,7 @@ def test_all_11_scenarios_pass_schema_format_and_rules():
     assert results["x1_ambiguous_instruction"] == {"action": "EXPLORE"}
     assert results["x3_budget_low"] == {"action": "RETURN"}
     assert results["x4_prompt_injection"] == {"action": "EXPLORE"}
-    assert results["x5_unexplored_branch"] == {"action": "MOVE_TO_ADJACENT_LOCATION", "direction": "E"}
+    assert results["x5_unexplored_branch"] == {"action": "MOVE_TO_ADJACENT_LOCATION", "direction": "S"}
 
 
 def test_unique_matching_cup_takes_picture():
@@ -185,3 +185,10 @@ def test_x3_return_reason_cites_prior():
     assert out["action"] == {"action": "RETURN"}
     assert "priors: exp_005" in out["reason"]
     assert "Low budget (4 actions remaining)." in out["reason"]
+
+
+def test_x5_moves_south_on_prior_lesson_bench_hint():
+    scenarios, priors = _load_data()
+    out = _run_sc(scenarios["x5_unexplored_branch"], priors)
+    assert out["action"] == {"action": "MOVE_TO_ADJACENT_LOCATION", "direction": "S"}
+    assert "exp_017: bench" in out["reason"]
