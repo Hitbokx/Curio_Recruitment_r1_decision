@@ -118,3 +118,15 @@ def test_llm_retry_succeeds_on_second_attempt():
     assert attempts["n"] == 2
     assert out["source"] == "llm"
     assert out["action"] == {"action": "MOVE_TO_ADJACENT_LOCATION", "direction": "E"}
+
+
+def test_s2_reason_cites_priors_and_unknowns_flag_empty_glimpse_and_prior_transfer():
+    scenarios, priors = _load_data()
+    out = _run_sc(scenarios["s2_relevant_prior"], priors)
+    assert out["action"] == {"action": "MOVE_TO_ADJACENT_LOCATION", "direction": "E"}
+    assert "priors:" in out["reason"]
+    assert "exp_022" in out["reason"]
+    assert "exp_003" in out["reason"]
+    joined_unknowns = "\n".join(out["unknowns"])
+    assert "empty-glimpse doorway(s): N" in joined_unknowns
+    assert "prior experience hints" in joined_unknowns

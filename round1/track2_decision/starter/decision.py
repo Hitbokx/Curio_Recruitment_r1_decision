@@ -992,6 +992,23 @@ def _collect_unknowns(norm_obs: dict, mission: dict, ctx: dict, *, has_photo: bo
 
     if not norm_obs.get("glimpses") and norm_obs.get("exits"):
         unknowns.append("what lies beyond unexplored doorways")
+    elif norm_obs.get("glimpses"):
+        empty_exits = [
+            d
+            for d in norm_obs.get("exits", [])
+            if norm_obs["glimpses"].get(d) == []
+            and d not in ctx.get("kitchen_directions", {})
+        ]
+        if empty_exits:
+            unknowns.append(f"what lies behind empty-glimpse doorway(s): {', '.join(empty_exits)}")
+
+    ranked_priors = ctx.get("ranked_priors", [])
+    if ranked_priors:
+        top_ids = [p["id"] for p in ranked_priors[:3] if p.get("id")]
+        if top_ids:
+            unknowns.append(
+                f"whether prior experience hints ({', '.join(top_ids)}) hold in this layout"
+            )
 
     return _dedupe_preserve_order(unknowns)
 
@@ -1101,9 +1118,11 @@ def rules_decide(
         det = partial[0]
         act = {"action": "INSPECT", "target": det["det_id"]}
         if _is_legal(act, norm_obs, mission, norm_mem, ctx):
+            prior_ids = [p["id"] for p in ctx.get("ranked_priors", [])[:3] if p.get("id")]
+            prior_note = f" (priors: {', '.join(prior_ids)})" if prior_ids else ""
             return _pack(
                 act,
-                f"Target candidate {det['label']} ({det['det_id']}) is partially visible; inspecting closer.",
+                f"Target candidate {det['label']} ({det['det_id']}) is partially visible; inspecting closer{prior_note}.",
                 0.8,
             )
 
@@ -1125,9 +1144,11 @@ def rules_decide(
         scored_moves.sort(key=lambda item: (-item[0], item[1]))
         best_score, best_dir, best_reasons = scored_moves[0]
         reason_detail = "; ".join(best_reasons) if best_reasons else "safe allowed exit"
+        prior_ids = [p["id"] for p in ctx.get("ranked_priors", [])[:3] if p.get("id")]
+        prior_note = f"; priors: {', '.join(prior_ids)}" if prior_ids else ""
         return _pack(
             {"action": "MOVE_TO_ADJACENT_LOCATION", "direction": best_dir},
-            f"Moving {best_dir} ({reason_detail}; score={best_score:.1f}).",
+            f"Moving {best_dir} ({reason_detail}; score={best_score:.1f}{prior_note}).",
             0.72,
         )
 

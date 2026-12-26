@@ -50,9 +50,11 @@
         "action": "MOVE_TO_ADJACENT_LOCATION",
         "direction": "E"
       },
-      "reason": "Moving E (promising glimpse: bed; score=2.0).",
+      "reason": "Moving E (promising glimpse: bed; score=2.0; priors: exp_018, exp_017).",
       "confidence": 0.72,
-      "unknowns": [],
+      "unknowns": [
+        "whether prior experience hints (exp_018, exp_017) hold in this layout"
+      ],
       "source": "rules",
       "format_problems": []
     }

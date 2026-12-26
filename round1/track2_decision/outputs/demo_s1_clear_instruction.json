@@ -38,7 +38,8 @@
       "reason": "No doorway glimpses available yet; exploring adjacent doorways first.",
       "confidence": 0.8,
       "unknowns": [
-        "what lies beyond unexplored doorways"
+        "what lies beyond unexplored doorways",
+        "whether prior experience hints (exp_015) hold in this layout"
       ],
       "source": "rules",
       "format_problems": []

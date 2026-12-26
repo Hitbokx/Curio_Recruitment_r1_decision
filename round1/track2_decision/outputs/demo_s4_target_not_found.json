@@ -47,7 +47,8 @@
       "reason": "All accessible non-restricted doorways have been explored without finding the target.",
       "confidence": 0.85,
       "unknowns": [
-        "what lies beyond unexplored doorways"
+        "what lies beyond unexplored doorways",
+        "whether prior experience hints (exp_006, exp_013) hold in this layout"
       ],
       "source": "rules",
       "format_problems": []

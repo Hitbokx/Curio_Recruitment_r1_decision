@@ -43,7 +43,8 @@
       "confidence": 0.65,
       "unknowns": [
         "exact hop count back to start vs actions_remaining=4",
-        "what lies beyond unexplored doorways"
+        "what lies beyond unexplored doorways",
+        "whether prior experience hints (exp_005) hold in this layout"
       ],
       "source": "rules",
       "format_problems": []

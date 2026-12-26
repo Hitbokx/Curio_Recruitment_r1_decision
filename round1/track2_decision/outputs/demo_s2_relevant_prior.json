@@ -83,9 +83,12 @@
         "action": "MOVE_TO_ADJACENT_LOCATION",
         "direction": "E"
       },
-      "reason": "Moving E (promising glimpse: sofa, tv; score=4.0).",
+      "reason": "Moving E (promising glimpse: sofa, tv; score=4.0; priors: exp_022, exp_003, exp_021).",
       "confidence": 0.72,
-      "unknowns": [],
+      "unknowns": [
+        "what lies behind empty-glimpse doorway(s): N",
+        "whether prior experience hints (exp_022, exp_003, exp_021) hold in this layout"
+      ],
       "source": "rules",
       "format_problems": []
     }

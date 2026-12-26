@@ -60,10 +60,12 @@
         "action": "MOVE_TO_ADJACENT_LOCATION",
         "direction": "E"
       },
-      "reason": "Moving E (promising glimpse: sofa; score=2.0).",
+      "reason": "Moving E (promising glimpse: sofa; score=2.0; priors: exp_014, exp_022).",
       "confidence": 0.72,
       "unknowns": [
-        "target glimpsed through restricted kitchen doorway; not entered"
+        "target glimpsed through restricted kitchen doorway; not entered",
+        "what lies behind empty-glimpse doorway(s): S, W",
+        "whether prior experience hints (exp_014, exp_022) hold in this layout"
       ],
       "source": "rules",
       "format_problems": []
