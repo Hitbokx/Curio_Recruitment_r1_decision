@@ -1079,7 +1079,9 @@ def rules_decide(
     if has_photo and finish == "return to start":
         act = {"action": "RETURN"}
         if _is_legal(act, norm_obs, mission, norm_mem, ctx):
-            reason = "Target is already photographed; returning to the starting point."
+            prior_ids = [p["id"] for p in ctx.get("ranked_priors", [])[:3] if p.get("id")]
+            prior_note = f" (priors: {', '.join(prior_ids)})" if prior_ids else ""
+            reason = f"Target is already photographed; returning to the starting point{prior_note}."
             if remaining is not None and remaining <= 6:
                 reason += f" Low budget ({remaining} actions remaining)."
             return _pack(act, reason, 0.85 if (remaining is None or remaining > 4) else 0.65)

@@ -39,7 +39,7 @@
       "action": {
         "action": "RETURN"
       },
-      "reason": "Target is already photographed; returning to the starting point. Low budget (4 actions remaining).",
+      "reason": "Target is already photographed; returning to the starting point (priors: exp_005). Low budget (4 actions remaining).",
       "confidence": 0.65,
       "unknowns": [
         "exact hop count back to start vs actions_remaining=4",
