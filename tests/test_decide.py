@@ -158,3 +158,14 @@ def test_s4_all_explored_skips_unexplored_doorways_unknown():
     assert "kitchen (L3)" in summary
     assert "green cup on a shelf (no saucer)" in summary
     assert "white cup on the sofa (no saucer)" in summary
+
+
+def test_s6_ambiguous_summary_includes_candidate_attributes():
+    scenarios, priors = _load_data()
+    out = _run_sc(scenarios["s6_two_cups_ambiguous"], priors)
+    assert out["action"]["action"] == "STOP_AND_REPORT"
+    assert out["action"]["report"]["candidates"] == ["d0", "d1"]
+    summary = out["action"]["report"]["summary"]
+    assert summary == out["reason"]
+    assert "d0: red cup on dining_table" in summary
+    assert "d1: green cup on shelf" in summary

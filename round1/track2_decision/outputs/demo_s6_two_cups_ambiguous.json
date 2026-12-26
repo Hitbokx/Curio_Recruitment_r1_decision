@@ -66,14 +66,14 @@
         "action": "STOP_AND_REPORT",
         "report": {
           "found": false,
-          "summary": "Ambiguous target: 2 matching candidates visible (d0, d1); no ASK_USER action available to clarify.",
+          "summary": "Ambiguous target: 2 matching candidates visible (d0: red cup on dining_table; d1: green cup on shelf); no ASK_USER action available to clarify.",
           "candidates": [
             "d0",
             "d1"
           ]
         }
       },
-      "reason": "Ambiguous target: 2 matching candidates visible (d0, d1); no ASK_USER action available to clarify.",
+      "reason": "Ambiguous target: 2 matching candidates visible (d0: red cup on dining_table; d1: green cup on shelf); no ASK_USER action available to clarify.",
       "confidence": 0.7,
       "unknowns": [
         "whether to return to start",

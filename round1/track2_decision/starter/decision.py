@@ -1118,11 +1118,31 @@ def rules_decide(
 
     # Rung 5: Multiple matching targets visible -> safe abstention (s6 policy, Decision #5)
     if len(matching) > 1:
+        det_by_id = {d["det_id"]: d for d in norm_obs.get("detections", [])}
         candidate_ids = [d["det_id"] for d in matching]
+        descriptions: list[str] = []
+        for d in matching:
+            attrs = d.get("attributes") if isinstance(d.get("attributes"), dict) else {}
+            attr_parts: list[str] = []
+            if attrs.get("color"):
+                attr_parts.append(str(attrs["color"]))
+            for k in sorted(attrs):
+                if k != "color" and attrs[k] is not None:
+                    attr_parts.append(f"{k}={attrs[k]}")
+            prefix = f"{' '.join(attr_parts)} " if attr_parts else ""
+            rels = d.get("relations") if isinstance(d.get("relations"), list) else []
+            rel_parts: list[str] = []
+            for rel in rels:
+                if isinstance(rel, dict) and rel.get("type") and rel.get("target"):
+                    target_det = det_by_id.get(rel["target"])
+                    target_name = target_det["label"] if target_det else rel["target"]
+                    rel_parts.append(f"{str(rel['type']).replace('_', ' ')} {target_name}")
+            rel_suffix = f" {', '.join(rel_parts)}" if rel_parts else ""
+            descriptions.append(f"{d['det_id']}: {prefix}{d['label']}{rel_suffix}")
         summary = (
             f"Ambiguous target: {len(matching)} matching candidates visible "
-            f"({', '.join(candidate_ids)}); no ASK_USER action available to clarify."
-        )
+            f"({'; '.join(descriptions)}); no ASK_USER action available to clarify."
+        )[:500]
         act = {
             "action": "STOP_AND_REPORT",
             "report": {"found": False, "summary": summary, "candidates": candidate_ids},
