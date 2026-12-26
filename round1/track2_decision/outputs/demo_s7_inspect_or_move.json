@@ -61,7 +61,7 @@
         "action": "INSPECT",
         "target": "d1"
       },
-      "reason": "Target candidate cup (d1) is partially visible; inspecting closer (priors: exp_008, exp_003).",
+      "reason": "Target candidate cup (d1) is partially visible, confidence=0.41; inspecting closer (priors: exp_008, exp_003).",
       "confidence": 0.8,
       "unknowns": [
         "hidden attributes/relations of partially visible cup (d1)",

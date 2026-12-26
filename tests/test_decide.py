@@ -169,3 +169,11 @@ def test_s6_ambiguous_summary_includes_candidate_attributes():
     assert summary == out["reason"]
     assert "d0: red cup on dining_table" in summary
     assert "d1: green cup on shelf" in summary
+
+
+def test_s7_inspect_reason_includes_detection_confidence():
+    scenarios, priors = _load_data()
+    out = _run_sc(scenarios["s7_inspect_or_move"], priors)
+    assert out["action"] == {"action": "INSPECT", "target": "d1"}
+    assert "confidence=0.41" in out["reason"]
+    assert "priors: exp_008, exp_003" in out["reason"]

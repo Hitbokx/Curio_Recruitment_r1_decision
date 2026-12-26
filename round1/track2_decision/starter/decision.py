@@ -1156,9 +1156,15 @@ def rules_decide(
         if _is_legal(act, norm_obs, mission, norm_mem, ctx):
             prior_ids = [p["id"] for p in ctx.get("ranked_priors", [])[:3] if p.get("id")]
             prior_note = f" (priors: {', '.join(prior_ids)})" if prior_ids else ""
+            det_conf = det.get("confidence")
+            conf_note = (
+                f", confidence={det_conf:.2f}"
+                if isinstance(det_conf, (int, float)) and not isinstance(det_conf, bool)
+                else ""
+            )
             return _pack(
                 act,
-                f"Target candidate {det['label']} ({det['det_id']}) is partially visible; inspecting closer{prior_note}.",
+                f"Target candidate {det['label']} ({det['det_id']}) is partially visible{conf_note}; inspecting closer{prior_note}.",
                 0.8,
             )
 
