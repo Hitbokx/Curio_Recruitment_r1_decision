@@ -990,7 +990,11 @@ def _collect_unknowns(norm_obs: dict, mission: dict, ctx: dict, *, has_photo: bo
     if has_photo and mission.get("finish") == "return to start" and remaining is not None and remaining <= 6:
         unknowns.append(f"exact hop count back to start vs actions_remaining={remaining}")
 
-    if not norm_obs.get("glimpses") and norm_obs.get("exits"):
+    if (
+        not norm_obs.get("glimpses")
+        and norm_obs.get("exits")
+        and not ctx.get("memory_flags", {}).get("all_explored")
+    ):
         unknowns.append("what lies beyond unexplored doorways")
     elif norm_obs.get("glimpses"):
         loc = norm_obs.get("location_id")

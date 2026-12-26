@@ -146,3 +146,10 @@ def test_s3_unknowns_distinguishes_blocked_doorway_from_empty_glimpse():
     joined_unknowns = "\n".join(out["unknowns"])
     assert "empty-glimpse doorway(s)" not in joined_unknowns
     assert "what lies behind blocked doorway(s): N (door_locked)" in joined_unknowns
+
+
+def test_s4_all_explored_skips_unexplored_doorways_unknown():
+    scenarios, priors = _load_data()
+    out = _run_sc(scenarios["s4_target_not_found"], priors)
+    assert out["action"]["action"] == "STOP_AND_REPORT"
+    assert "what lies beyond unexplored doorways" not in out["unknowns"]
