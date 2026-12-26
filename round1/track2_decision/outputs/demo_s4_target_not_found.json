@@ -41,10 +41,10 @@
         "action": "STOP_AND_REPORT",
         "report": {
           "found": false,
-          "summary": "All accessible non-restricted doorways have been explored without finding the target."
+          "summary": "All accessible non-restricted doorways have been explored without finding the target. Memory notes: Visited L0, L1, L2, L4, L5, L6, L7. Every doorway explored except the kitchen (L3). Cups seen: green cup on a shelf (no saucer), white cup on the sofa (no saucer). No saucer seen anywhere outside the kitchen."
         }
       },
-      "reason": "All accessible non-restricted doorways have been explored without finding the target.",
+      "reason": "All accessible non-restricted doorways have been explored without finding the target. Memory notes: Visited L0, L1, L2, L4, L5, L6, L7. Every doorway explored except the kitchen (L3). Cups seen: green cup on a shelf (no saucer), white cup on the sofa (no saucer). No saucer seen anywhere outside the kitchen.",
       "confidence": 0.85,
       "unknowns": [
         "whether prior experience hints (exp_006, exp_013) hold in this layout"

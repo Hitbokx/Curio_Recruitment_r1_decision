@@ -1095,11 +1095,13 @@ def rules_decide(
 
     # Rung 3: Budget exhausted or all non-restricted rooms explored
     if (remaining is not None and remaining <= 0) or memory_flags.get("all_explored"):
-        why = (
-            "Action budget exhausted before finding the target."
-            if (remaining is not None and remaining <= 0)
-            else "All accessible non-restricted doorways have been explored without finding the target."
-        )
+        if remaining is not None and remaining <= 0:
+            why = "Action budget exhausted before finding the target."
+        else:
+            why = "All accessible non-restricted doorways have been explored without finding the target."
+            notes = [n.strip() for n in norm_mem.get("notes", []) if isinstance(n, str) and n.strip()]
+            if notes:
+                why = f"{why} Memory notes: {' | '.join(notes)}"[:500]
         act = {"action": "STOP_AND_REPORT", "report": {"found": False, "summary": why}}
         return _pack(act, why, 0.85)
 

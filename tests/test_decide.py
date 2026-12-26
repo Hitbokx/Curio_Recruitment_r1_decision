@@ -153,3 +153,8 @@ def test_s4_all_explored_skips_unexplored_doorways_unknown():
     out = _run_sc(scenarios["s4_target_not_found"], priors)
     assert out["action"]["action"] == "STOP_AND_REPORT"
     assert "what lies beyond unexplored doorways" not in out["unknowns"]
+    summary = out["action"]["report"]["summary"]
+    assert summary == out["reason"]
+    assert "kitchen (L3)" in summary
+    assert "green cup on a shelf (no saucer)" in summary
+    assert "white cup on the sofa (no saucer)" in summary
