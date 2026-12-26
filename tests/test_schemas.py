@@ -14,6 +14,7 @@ from schemas import (  # noqa: E402
     DecisionOutput,
     ExploreAction,
     InspectAction,
+    LLMProposal,
     MoveAction,
     ParsedMission,
     ReturnAction,
@@ -21,6 +22,7 @@ from schemas import (  # noqa: E402
     TakePictureAction,
     validate_action,
     validate_decision_output,
+    validate_llm_proposal,
     validate_parsed_mission,
 )
 
@@ -320,4 +322,75 @@ def test_validate_decision_output_helper_formats_errors():
 
     wrong_dec, wrong_errors = validate_decision_output(["not", "a", "dict"])  # type: ignore[arg-type]
     assert wrong_dec is None
+    assert "expected JSON string or dict" in wrong_errors[0]
+
+
+# ---------------------------------------------------------------------------
+# LLMProposal schema tests
+# ---------------------------------------------------------------------------
+
+
+EXAMPLE_LLM_PROPOSAL = {
+    "action": {"action": "INSPECT", "target": "d1"},
+    "reason": "The cup is partly hidden. Inspecting costs one step.",
+    "confidence": 0.6,
+    "unknowns": ["whether a saucer is next to d1"],
+}
+
+
+def test_valid_llm_proposal_round_trip_and_default_unknowns():
+    proposal = LLMProposal.model_validate(EXAMPLE_LLM_PROPOSAL)
+    assert proposal.model_dump() == EXAMPLE_LLM_PROPOSAL
+
+    from_json = LLMProposal.model_validate_json(json.dumps(EXAMPLE_LLM_PROPOSAL))
+    assert from_json.model_dump() == EXAMPLE_LLM_PROPOSAL
+
+    minimal = {
+        "action": {"action": "EXPLORE"},
+        "reason": "No doorway glimpses yet.",
+        "confidence": 0.8,
+    }
+    assert LLMProposal.model_validate(minimal).unknowns == []
+
+
+def test_llm_proposal_rejects_source_spoofing_extra_and_bad_bounds():
+    # LLM must not supply `source` (decide() assigns source="llm")
+    with pytest.raises(ValidationError):
+        LLMProposal.model_validate({**EXAMPLE_LLM_PROPOSAL, "source": "rules"})
+
+    with pytest.raises(ValidationError):
+        LLMProposal.model_validate({**EXAMPLE_LLM_PROPOSAL, "extra": 1})
+
+    with pytest.raises(ValidationError):
+        LLMProposal.model_validate({**EXAMPLE_LLM_PROPOSAL, "reason": "   "})
+
+    for bad_conf in (-0.1, 1.1, "0.5", True, float("nan")):
+        with pytest.raises(ValidationError):
+            LLMProposal.model_validate({**EXAMPLE_LLM_PROPOSAL, "confidence": bad_conf})
+
+
+def test_llm_proposal_json_schema_excludes_source():
+    schema = LLMProposal.model_json_schema()
+    assert schema["type"] == "object"
+    assert schema["additionalProperties"] is False
+    assert set(schema["required"]) == {"action", "reason", "confidence"}
+    assert "source" not in schema["properties"]
+
+
+def test_validate_llm_proposal_helper_formats_errors():
+    ok_prop, ok_errors = validate_llm_proposal(json.dumps(EXAMPLE_LLM_PROPOSAL))
+    assert isinstance(ok_prop, LLMProposal)
+    assert ok_errors == []
+
+    bad_prop, bad_errors = validate_llm_proposal(
+        '{"action": {"action": "EXPLORE"}, "reason": "", "confidence": 1.2, "source": "rules"}'
+    )
+    assert bad_prop is None
+    joined = "\n".join(bad_errors)
+    assert "reason:" in joined
+    assert "confidence:" in joined
+    assert "source:" in joined
+
+    wrong_prop, wrong_errors = validate_llm_proposal(42)  # type: ignore[arg-type]
+    assert wrong_prop is None
     assert "expected JSON string or dict" in wrong_errors[0]

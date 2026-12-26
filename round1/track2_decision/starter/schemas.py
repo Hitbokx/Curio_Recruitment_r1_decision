@@ -204,6 +204,39 @@ Action = Annotated[
 ACTION_ADAPTER: TypeAdapter[Action] = TypeAdapter(Action)
 
 
+class LLMProposal(BaseModel):
+    """Strict schema for raw LLM action proposals (before `decide()` assigns `source`).
+
+    Matches DecisionOutput without `source`, so the model cannot spoof
+    `'rules'` or `'fallback'`. Its JSON schema (`LLMProposal.model_json_schema()`)
+    can be passed directly to Ollama's `format=` parameter.
+    """
+
+    model_config = STRICT_CONFIG
+
+    action: Action = Field(
+        ...,
+        description="Exactly one validated action object from the six allowed actions.",
+    )
+    reason: str = Field(
+        ...,
+        min_length=1,
+        max_length=500,
+        description="Short explanation naming the observation, memory, or prior that informed the choice.",
+    )
+    confidence: float = Field(
+        ...,
+        ge=0.0,
+        le=1.0,
+        allow_inf_nan=False,
+        description="Confidence in this decision from 0.0 (no confidence) to 1.0 (certain).",
+    )
+    unknowns: list[str] = Field(
+        default_factory=list,
+        description="Important facts that are still unknown (for example: 'whether a saucer is next to d1').",
+    )
+
+
 class DecisionOutput(BaseModel):
     """Exact return shape of decide() (Track 2 spec, PDF p. 6 & interface_contract.md).
 
@@ -301,6 +334,28 @@ def validate_action(
     except ValidationError as exc:
         return None, _format_validation_errors(exc)
     return action, []
+
+
+def validate_llm_proposal(
+    data: str | dict,
+) -> tuple[LLMProposal | None, list[str]]:
+    """Validate raw JSON text or a Python dict as an LLMProposal.
+
+    Returns:
+        (proposal, []) on success, or (None, [error_messages]) on failure.
+    """
+    try:
+        if isinstance(data, str):
+            proposal = LLMProposal.model_validate_json(data)
+        elif isinstance(data, dict):
+            proposal = LLMProposal.model_validate(data)
+        else:
+            return None, [
+                f"root: expected JSON string or dict, got {type(data).__name__}"
+            ]
+    except ValidationError as exc:
+        return None, _format_validation_errors(exc)
+    return proposal, []
 
 
 def validate_decision_output(
