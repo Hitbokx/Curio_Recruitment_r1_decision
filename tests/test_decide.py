@@ -137,3 +137,12 @@ def test_s1_explore_reason_cites_prior():
     out = _run_sc(scenarios["s1_clear_instruction"], priors)
     assert out["action"] == {"action": "EXPLORE"}
     assert "priors: exp_015" in out["reason"]
+
+
+def test_s3_unknowns_distinguishes_blocked_doorway_from_empty_glimpse():
+    scenarios, priors = _load_data()
+    out = _run_sc(scenarios["s3_conflicting_experience"], priors)
+    assert out["action"] == {"action": "MOVE_TO_ADJACENT_LOCATION", "direction": "W"}
+    joined_unknowns = "\n".join(out["unknowns"])
+    assert "empty-glimpse doorway(s)" not in joined_unknowns
+    assert "what lies behind blocked doorway(s): N (door_locked)" in joined_unknowns

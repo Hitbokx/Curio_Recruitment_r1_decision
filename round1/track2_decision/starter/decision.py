@@ -993,14 +993,24 @@ def _collect_unknowns(norm_obs: dict, mission: dict, ctx: dict, *, has_photo: bo
     if not norm_obs.get("glimpses") and norm_obs.get("exits"):
         unknowns.append("what lies beyond unexplored doorways")
     elif norm_obs.get("glimpses"):
-        empty_exits = [
-            d
-            for d in norm_obs.get("exits", [])
-            if norm_obs["glimpses"].get(d) == []
-            and d not in ctx.get("kitchen_directions", {})
-        ]
+        loc = norm_obs.get("location_id")
+        failed_moves = ctx.get("failed_moves", {})
+        empty_exits: list[str] = []
+        blocked_exits: list[str] = []
+        for d in norm_obs.get("exits", []):
+            if (
+                norm_obs["glimpses"].get(d) == []
+                and d not in ctx.get("kitchen_directions", {})
+            ):
+                if loc and (loc, d) in failed_moves:
+                    reasons = ", ".join(failed_moves[(loc, d)])
+                    blocked_exits.append(f"{d} ({reasons})")
+                else:
+                    empty_exits.append(d)
         if empty_exits:
             unknowns.append(f"what lies behind empty-glimpse doorway(s): {', '.join(empty_exits)}")
+        if blocked_exits:
+            unknowns.append(f"what lies behind blocked doorway(s): {', '.join(blocked_exits)}")
 
     ranked_priors = ctx.get("ranked_priors", [])
     if ranked_priors:

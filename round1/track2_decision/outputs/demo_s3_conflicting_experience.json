@@ -68,7 +68,7 @@
       "reason": "Moving W (promising glimpse: sofa; score=2.0; priors: exp_001, exp_010).",
       "confidence": 0.72,
       "unknowns": [
-        "what lies behind empty-glimpse doorway(s): N",
+        "what lies behind blocked doorway(s): N (door_locked)",
         "whether prior experience hints (exp_001, exp_010) hold in this layout"
       ],
       "source": "rules",
